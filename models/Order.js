@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
-import { v4 as uuidv4 } from 'uuid';
 
-// Generate unique tracking ID in format FXS-XXXXXXXXXXXX
-const generateTrackingId = () => {
-  const uuid = uuidv4().replace(/-/g, '').substring(0, 12).toUpperCase();
-  return `FXS-${uuid}`;
-};
+const NEW_TRACKING_PREFIX = 'FRXS-6306B9';
+const NEW_TRACKING_START = 1;
+const NEW_TRACKING_STEP = 10;
+const NEW_TRACKING_REGEX = /^FRXS-6306B9(\d+)$/i;
+
+const formatTrackingId = (num) =>
+  `${NEW_TRACKING_PREFIX}${String(num).padStart(4, '0')}`;
 
 const orderSchema = new mongoose.Schema(
   {
@@ -13,7 +14,6 @@ const orderSchema = new mongoose.Schema(
       type: String,
       unique: true,
       index: true,
-      default: generateTrackingId
     },
     customerName: {
       type: String,
@@ -154,20 +154,35 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Ensure tracking ID is unique before saving
-orderSchema.pre('save', async function (next) {
-  if (this.isNew) {
-    let trackingId = generateTrackingId();
-    let exists = true;
+// Ensure new orders receive sequential FRXS-6306B90001 (+10) IDs while keeping old IDs intact
+orderSchema.pre('validate', async function (next) {
+  if (this.isNew && !this.trackingId) {
+    const existing = await mongoose
+      .model('Order')
+      .find({ trackingId: /^FRXS-6306B9\d+$/i })
+      .select('trackingId')
+      .lean();
 
-    // Keep generating until we get a unique tracking ID
-    while (exists) {
-      exists = await mongoose.model('Order').findOne({ trackingId });
-      if (!exists) {
-        this.trackingId = trackingId;
-      } else {
-        trackingId = generateTrackingId();
+    let maxNumber = null;
+    for (const doc of existing) {
+      const match = NEW_TRACKING_REGEX.exec((doc.trackingId || '').trim());
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (!Number.isNaN(parsed) && (maxNumber === null || parsed > maxNumber)) {
+          maxNumber = parsed;
+        }
       }
+    }
+
+    let nextNum = maxNumber === null ? NEW_TRACKING_START : maxNumber + NEW_TRACKING_STEP;
+    while (true) {
+      const candidate = formatTrackingId(nextNum);
+      const exists = await mongoose.model('Order').exists({ trackingId: candidate });
+      if (!exists) {
+        this.trackingId = candidate;
+        break;
+      }
+      nextNum += NEW_TRACKING_STEP;
     }
   }
   next();

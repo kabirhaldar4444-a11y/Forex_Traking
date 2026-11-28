@@ -1,205 +1,318 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createOrder } from '../services/auth';
-import { INDIAN_STATES, PRODUCTS, STATUSES } from '../constants';
-import '../styles/Dashboard.css'; /* Reuse dashboard layout styles */
-import logo from '../images/Forexshipping.png';
+import { ArrowLeft, Package, Loader2 } from 'lucide-react';
+import {
+  ORDER_STATES,
+  ORDER_PRODUCTS,
+  DEFAULT_SHIPPING_COMPANY,
+} from '../constants/tracking';
+import { createNewOrder, fetchAllOrders } from '../services/ordersApi';
+import ShippingFromSelector from '../components/ShippingFromSelector';
+import {
+  loadSavedCompanies,
+  mergeCompanies,
+  saveCompanyPreset,
+  removeCompanyPreset,
+} from '../utils/shippingCompanies';
 
 const CreateOrder = () => {
-  const [formData, setFormData] = useState({
-    customerName: '',
-    email: '',
-    phone: '',
-    deliveryAddress: '',
-    state: '',
-    customState: '',
-    productName: '',
-    quantity: 1,
-    status: 'pending',
-    companyName: '',
-    shippingFromAddress: ''
-  });
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [companies, setCompanies] = useState(() => loadSavedCompanies());
+  const [formData, setFormData] = useState({
+    customer_name: '',
+    customer_email: '',
+    customer_address: '',
+    customer_state: '',
+    product_name: '',
+    quantity: 1,
+    company_name: DEFAULT_SHIPPING_COMPANY.company_name,
+    company_address: DEFAULT_SHIPPING_COMPANY.company_address,
+  });
 
-  const handleInputChange = (e) => {
+  useEffect(() => {
+    let active = true;
+    const hydrateFromOrders = async () => {
+      try {
+        const orders = await fetchAllOrders();
+        if (!active || !Array.isArray(orders) || orders.length === 0) return;
+        setCompanies((prev) => mergeCompanies(prev, orders));
+      } catch {
+        // Ignore background hydration errors; local presets remain available
+      }
+    };
+    hydrateFromOrders();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleChange = (e) => {
     const { name, value } = e.target;
-    if (name === 'phone') {
-      const phoneValue = value.replace(/\D/g, '');
-      setFormData(prev => ({ ...prev, [name]: phoneValue }));
-      return;
-    }
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({
+      ...prev,
+      [name]: name === 'quantity' ? parseInt(value, 10) || 1 : value,
+    }));
+  };
+
+  const handleSelectCompany = (company_name, company_address) => {
+    setFormData((prev) => ({
+      ...prev,
+      company_name,
+      company_address,
+    }));
+  };
+
+  const handleCompanyFieldChange = (name, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  const handleSaveCompanyPreset = (company_name, company_address) => {
+    setCompanies((prev) => saveCompanyPreset(company_name, company_address, prev));
+  };
+
+  const handleRemoveCompanyPreset = (company_name, company_address) => {
+    setCompanies((prev) => {
+      const next = removeCompanyPreset(company_name, company_address, prev);
+      if (
+        formData.company_name.trim().toLowerCase() === company_name.trim().toLowerCase() &&
+        formData.company_address.trim().toLowerCase() === company_address.trim().toLowerCase()
+      ) {
+        const fallback = next[0] || DEFAULT_SHIPPING_COMPANY;
+        setFormData((curr) => ({
+          ...curr,
+          company_name: fallback.company_name,
+          company_address: fallback.company_address,
+        }));
+      }
+      return next;
+    });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
-    setLoading(true);
+    const trimmedCompanyName = formData.company_name.trim();
+    const trimmedCompanyAddress = formData.company_address.trim();
 
+    if (!trimmedCompanyName || !trimmedCompanyAddress) {
+      setError('Please provide both a company name and a company address.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
     try {
-      const response = await createOrder(formData);
-      setSuccess(`Order created successfully! Tracking ID: ${response.data.order.trackingId}`);
-      setTimeout(() => navigate('/dashboard'), 2000);
+      setCompanies((prev) =>
+        saveCompanyPreset(trimmedCompanyName, trimmedCompanyAddress, prev)
+      );
+      await createNewOrder({
+        ...formData,
+        company_name: trimmedCompanyName,
+        company_address: trimmedCompanyAddress,
+      });
+      navigate('/admin/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create order');
+      setError(
+        err.response?.data?.message ||
+          err.response?.data?.detail ||
+          err.message ||
+          'Failed to create order. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    navigate('/login');
-  };
-
   return (
-    <div className="dashboard-container">
-      {/* Sidebar Navigation */}
-      <aside className="dashboard-nav-sidebar">
-        <div className="sidebar-header">
-           <div className="sidebar-brand">
-             <img src={logo} alt="Logo" className="logo" />
-             <span className="name">FOREXSHIPPING</span>
-           </div>
-        </div>
-        
-        <div className="sidebar-links">
-          <button className="sidebar-link" onClick={() => navigate('/dashboard')}>
-            <span>📊</span> Dashboard
+    <div className="min-h-screen bg-secondary">
+      <header className="bg-white border-b-4 border-primary shadow-sm">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center gap-4">
+          <button
+            onClick={() => navigate('/admin/dashboard')}
+            data-testid="back-button"
+            className="text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="w-6 h-6" />
           </button>
-          <button className="sidebar-link active" onClick={() => navigate('/create-order')}>
-            <span>➕</span> New Shipment
-          </button>
-          <button className="sidebar-link" onClick={() => navigate('/')}>
-            <span>🌐</span> Public Portal
-          </button>
-        </div>
-
-        <div className="sidebar-footer">
-          <button className="logout-btn-sidebar" onClick={handleLogout}>
-            <span>🚪</span> Logout
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <main className="dashboard-content">
-        <header className="dashboard-top-header">
-          <h1>Generate New Shipment</h1>
-          <div className="user-badge">
-            <div className="user-avatar">{user.name ? user.name[0].toUpperCase() : 'A'}</div>
-            <span className="user-name">Admin: {user.name}</span>
+          <div className="flex items-center gap-3">
+            <Package className="w-8 h-8 text-primary" />
+            <div>
+              <h1 className="font-heading text-2xl font-bold text-foreground uppercase tracking-tight">
+                Create New Order
+              </h1>
+            </div>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <div className="dashboard-section-card" style={{ maxWidth: '900px' }}>
-          <div className="section-header">
-            <h2>Shipment Details</h2>
-            {success && <div style={{ color: '#059669', fontWeight: 700 }}>{success}</div>}
-            {error && <div style={{ color: '#dc2626', fontWeight: 700 }}>{error}</div>}
+      <div className="max-w-4xl mx-auto px-6 py-8">
+        <form onSubmit={handleSubmit} className="bg-white shadow-sm border border-border p-8 space-y-8">
+          <div>
+            <h2 className="font-heading text-lg font-bold uppercase tracking-tight mb-4 pb-2 border-b-2 border-primary">
+              Customer Information
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                  Customer Name *
+                </label>
+                <input
+                  type="text"
+                  name="customer_name"
+                  data-testid="customer-name-input"
+                  value={formData.customer_name}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-white border border-input rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                  Email *
+                </label>
+                <input
+                  type="email"
+                  name="customer_email"
+                  data-testid="customer-email-input"
+                  value={formData.customer_email}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-white border border-input rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                  Delivery Address *
+                </label>
+                <input
+                  type="text"
+                  name="customer_address"
+                  data-testid="customer-address-input"
+                  value={formData.customer_address}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-white border border-input rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                  State *
+                </label>
+                <select
+                  name="customer_state"
+                  data-testid="state-select"
+                  value={formData.customer_state}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-white border border-input rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="" disabled>
+                    Select a state
+                  </option>
+                  {ORDER_STATES.map((state) => (
+                    <option key={state} value={state}>
+                      {state}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="premium-form">
-            {/* Customer Section */}
-            <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '25px', marginBottom: '40px' }}>
-              <div className="premium-input-wrap">
-                <label>Customer Full Name *</label>
-                <input type="text" name="customerName" value={formData.customerName} onChange={handleInputChange} required placeholder="e.g. John Doe" />
-              </div>
-              <div className="premium-input-wrap">
-                <label>Email Address *</label>
-                <input type="email" name="email" value={formData.email} onChange={handleInputChange} required placeholder="customer@example.com" />
-              </div>
-              <div className="premium-input-wrap">
-                <label>Phone Number *</label>
-                <input type="tel" name="phone" value={formData.phone} onChange={handleInputChange} required placeholder="Number only" />
-              </div>
-              <div className="premium-input-wrap">
-                <label>Destination State *</label>
-                <select name="state" value={formData.state} onChange={handleInputChange} required>
-                  <option value="">Select State</option>
-                  {INDIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+          <div>
+            <h2 className="font-heading text-lg font-bold uppercase tracking-tight mb-4 pb-2 border-b-2 border-primary">
+              Product Information
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                  Product Name *
+                </label>
+                <select
+                  name="product_name"
+                  data-testid="product-name-select"
+                  value={formData.product_name}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-white border border-input rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="" disabled>
+                    Select a product
+                  </option>
+                  {ORDER_PRODUCTS.map((product) => (
+                    <option key={product} value={product}>
+                      {product}
+                    </option>
+                  ))}
                 </select>
               </div>
-              {formData.state === 'Others' && (
-                <div className="premium-input-wrap">
-                  <label>Specify State *</label>
-                  <input type="text" name="customState" value={formData.customState} onChange={handleInputChange} required />
-                </div>
-              )}
-              <div className="premium-input-wrap" style={{ gridColumn: 'span 2' }}>
-                <label>Delivery Address *</label>
-                <input type="text" name="deliveryAddress" value={formData.deliveryAddress} onChange={handleInputChange} required placeholder="Full street address" />
+
+              <div>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                  Quantity *
+                </label>
+                <input
+                  type="number"
+                  name="quantity"
+                  data-testid="quantity-input"
+                  value={formData.quantity}
+                  onChange={handleChange}
+                  min="1"
+                  required
+                  readOnly
+                  className="w-full bg-white border border-input rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
               </div>
             </div>
+          </div>
 
-            {/* Product Section */}
-            <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#1e1b4b', marginBottom: '20px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Package Info</h3>
-            <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.5fr 1fr', gap: '25px', marginBottom: '40px' }}>
-              <div className="premium-input-wrap">
-                <label>Product Name *</label>
-                <select name="productName" value={formData.productName} onChange={handleInputChange} required>
-                  <option value="">Select Category</option>
-                  {PRODUCTS.map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
-              </div>
-              <div className="premium-input-wrap">
-                <label>Qty *</label>
-                <input type="number" name="quantity" value={formData.quantity} onChange={handleInputChange} min="1" required />
-              </div>
-              <div className="premium-input-wrap">
-                <label>Initial Status *</label>
-                <select name="status" value={formData.status} onChange={handleInputChange} required>
-                  {STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
-              </div>
+          <div>
+            <h2 className="font-heading text-lg font-bold uppercase tracking-tight mb-4 pb-2 border-b-2 border-primary">
+              Shipping From
+            </h2>
+            <ShippingFromSelector
+              companies={companies}
+              companyName={formData.company_name}
+              companyAddress={formData.company_address}
+              onSelectCompany={handleSelectCompany}
+              onChangeField={handleCompanyFieldChange}
+              onSavePreset={handleSaveCompanyPreset}
+              onRemovePreset={handleRemoveCompanyPreset}
+            />
+          </div>
+
+          {error && (
+            <div className="bg-error/10 border-l-4 border-error p-4" data-testid="error-message">
+              <p className="text-error">{error}</p>
             </div>
+          )}
 
-            {/* Origin Section */}
-            <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#1e1b4b', marginBottom: '20px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Origin Details</h3>
-            <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '25px', marginBottom: '40px' }}>
-              <div className="premium-input-wrap">
-                <label>Origin Company *</label>
-                <input type="text" name="companyName" value={formData.companyName} onChange={handleInputChange} required placeholder="e.g. PMIUSA" />
-              </div>
-              <div className="premium-input-wrap">
-                <label>Origin Address *</label>
-                <input type="text" name="shippingFromAddress" value={formData.shippingFromAddress} onChange={handleInputChange} required placeholder="e.g. Miami, FL" />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '15px' }}>
-               <button type="submit" className="nav-btn solid" style={{ padding: '15px 40px', borderRadius: '14px', fontSize: '1rem' }} disabled={loading}>
-                 {loading ? 'Generating...' : 'Confirm & Create Shipment'}
-               </button>
-               <button type="button" className="nav-btn outline" onClick={() => navigate('/dashboard')} style={{ padding: '15px 30px', borderRadius: '14px', color: '#1e1b4b', borderColor: '#e2e8f0' }}>Cancel</button>
-            </div>
-          </form>
-        </div>
-      </main>
-
-      <style>{`
-        .premium-input-wrap { display: flex; flex-direction: column; gap: 8px; }
-        .premium-input-wrap label { font-size: 0.75rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
-        .premium-input-wrap input, .premium-input-wrap select { 
-          padding: 12px 18px; 
-          border-radius: 12px; 
-          border: 1px solid #e2e8f0; 
-          background: #f8fafc; 
-          font-weight: 600; 
-          color: #1e1b4b; 
-          outline: none; 
-          transition: all 0.2s;
-        }
-        .premium-input-wrap input:focus, .premium-input-wrap select:focus { border-color: #6366f1; background: white; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.1); }
-      `}</style>
+          <div className="flex gap-4 pt-4">
+            <button
+              type="submit"
+              data-testid="submit-order-button"
+              disabled={loading}
+              className="bg-primary text-primary-foreground px-8 py-3 font-heading uppercase font-medium hover:bg-primary/90 transition-all duration-200 disabled:opacity-50 rounded-sm"
+            >
+              {loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Create Order'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/dashboard')}
+              className="border-2 border-border px-8 py-3 font-heading uppercase font-medium hover:bg-secondary transition-all duration-200 rounded-sm"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 };

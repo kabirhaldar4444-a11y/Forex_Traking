@@ -1,109 +1,108 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { loginAdmin } from '../services/auth';
-import '../styles/Login.css';
+import { Loader2 } from 'lucide-react';
 import logo from '../images/Forexshipping.png';
-import loginIllustration from '../images/Login.jpg';
+import { loginAdmin } from '../services/ordersApi';
 
 const Login = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [formData, setFormData] = useState({ email: '', password: '' });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
     setLoading(true);
-
+    setError('');
     try {
-      const response = await loginAdmin(email, password);
-      localStorage.setItem('token', response.data.token);
-      localStorage.setItem('user', JSON.stringify(response.data.admin));
-      navigate('/dashboard');
+      await loginAdmin(formData.email, formData.password);
+      navigate('/admin/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed');
+      setError(
+        err.response?.data?.error_description ||
+          err.response?.data?.msg ||
+          err.response?.data?.detail ||
+          err.message ||
+          'An error occurred. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="login-wrapper">
-      <div className="login-inner-container">
-        {/* Main Dark Content Area */}
-        <div className="main-content-dark">
-          {/* Brand Only Header */}
-          <div className="dark-header">
-            <div className="brand-light">
-              <img src={logo} alt="ForexShipping" className="logo" />
-              <span className="brand-name">FOREXSHIPPING</span>
+    <div
+      className="min-h-screen flex items-center justify-center bg-cover bg-center relative"
+      style={{
+        backgroundImage:
+          'url(https://images.unsplash.com/photo-1726866492047-7f9516558c6e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3MjQyMTd8MHwxfHNlYXJjaHwyfHxzaGlwcGluZyUyMHdhcmVob3VzZSUyMGNsZWFufGVufDB8fHx8MTc2ODU2MTIwMXww&ixlib=rb-4.1.0&q=85)',
+      }}
+    >
+      <div className="absolute inset-0 bg-primary/80" />
+      <div className="relative z-10 w-full max-w-md mx-4">
+        <div className="bg-white shadow-2xl border-l-4 border-accent p-8">
+          <div className="flex-shrink-0 flex items-center gap-2">
+            <div>
+              <img src={logo} alt="ForexShipping" className="h-14" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-2xl font-black tracking-tighter text-slate-900 leading-none">
+                FOREX<span className="text-blue-600">SHIPPING</span>
+              </span>
+              <span className="text-[10px] uppercase tracking-[0.2em] font-bold text-slate-500">
+                Global Freight Solutions
+              </span>
             </div>
           </div>
 
-          <div className="login-content-flex">
-            {/* Left side: Illustration */}
-            <div className="illustration-side">
-              <img src={loginIllustration} alt="Login Illustration" className="main-illustration" />
+          <h2 className="font-heading text-xl font-bold uppercase tracking-tight mb-6">
+            Sign In
+          </h2>
+
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                Email
+              </label>
+              <input
+                type="email"
+                data-testid="email-input"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                required
+                className="w-full bg-white border border-input rounded-sm px-4 py-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
             </div>
 
-            {/* Right side: Login Form Card */}
-            <div className="login-card-side">
-              <div className="login-card">
-                <h1>Welcome Back...</h1>
-                <p className="subtitle">Please enter your email and password</p>
+            <div>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-2">
+                Password
+              </label>
+              <input
+                type="password"
+                data-testid="password-input"
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                required
+                className="w-full bg-white border border-input rounded-sm px-4 py-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
 
-                <form onSubmit={handleSubmit} className="modern-login-form">
-                  {error && <div className="modern-error">{error}</div>}
-                  
-                  <div className="modern-input-group">
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                      placeholder="user@gmail.com"
-                    />
-                    <span className="input-icon">@</span>
-                  </div>
-
-                  <div className="modern-input-group">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                      placeholder="Password"
-                    />
-                    <span 
-                      className="input-eye-icon" 
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? '🐵' : '👁️'}
-                    </span>
-                  </div>
-
-                  <div className="agreement-text">
-                    By login, you agree to our <span className="link">Terms & Conditions</span>
-                  </div>
-
-                  <button type="submit" className="modern-submit-btn" disabled={loading}>
-                    {loading ? 'Logging in...' : 'login...'}
-                    <span className="arrow">→</span>
-                  </button>
-                </form>
+            {error && (
+              <div className="bg-error/10 border-l-4 border-error p-3" data-testid="error-message">
+                <p className="text-error text-sm">{error}</p>
               </div>
-            </div>
-          </div>
+            )}
 
-          {/* Simple Clean Footer */}
-          <div className="dark-footer-bottom">
-             <div className="bottom-right" style={{ width: '100%', textAlign: 'center' }}>
-                <div className="copyright">©2024 All Rights Reserved ForexShipping.</div>
-             </div>
-          </div>
+            <button
+              type="submit"
+              data-testid="submit-button"
+              disabled={loading}
+              className="w-full bg-primary text-primary-foreground py-3 font-heading uppercase font-medium hover:bg-primary/90 transition-all duration-200 disabled:opacity-50 rounded-sm"
+            >
+              {loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Sign In'}
+            </button>
+          </form>
         </div>
       </div>
     </div>

@@ -1,265 +1,319 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getAllOrders, updateOrder } from '../services/auth';
-import '../styles/Dashboard.css';
-import { STATUSES } from '../constants';
+import { LogOut, Plus, SquarePen, Loader2, RefreshCw, Copy, Check } from 'lucide-react';
 import logo from '../images/Forexshipping.png';
+import UpdateStatusModal from '../components/UpdateStatusModal';
+import { STATUS_BADGE_CLASSES, getStatusLabel } from '../constants/tracking';
+import {
+  fetchAllOrders,
+  logoutAdmin,
+  importLegacyOrdersWithCredentials,
+} from '../services/ordersApi';
 
 const Dashboard = () => {
-  const [orders, setOrders] = useState([]);
-  const [filteredOrders, setFilteredOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [searchType, setSearchType] = useState('all');
   const navigate = useNavigate();
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState('');
 
-  const fetchOrders = useCallback(async () => {
+  const [showSyncForm, setShowSyncForm] = useState(false);
+  const [syncEmail, setSyncEmail] = useState(localStorage.getItem('admin_name') || '');
+  const [syncPassword, setSyncPassword] = useState('');
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncError, setSyncError] = useState('');
+
+  const adminName = localStorage.getItem('admin_name');
+
+  const loadOrders = useCallback(async () => {
     try {
-      const response = await getAllOrders();
-      setOrders(response.data.orders);
+      const list = await fetchAllOrders();
+      setOrders(list);
     } catch (err) {
-      console.error(err.response?.data?.message || 'Failed to fetch orders');
+      console.error('Error fetching orders:', err);
+      if (err.response?.status === 401) {
+        await logoutAdmin();
+        navigate('/admin/login');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  const filterOrders = useCallback(() => {
-    const term = searchTerm.toLowerCase().trim();
-    if (!term) {
-      setFilteredOrders(orders);
-      return;
-    }
-
-    const filtered = orders.filter(order => {
-      const tid = (order.trackingId || '').toLowerCase();
-      const cname = (order.customerName || '').toLowerCase();
-      const phone = (order.phone || '').toLowerCase();
-      const email = (order.email || '').toLowerCase();
-
-      switch (searchType) {
-        case 'trackingId': return tid.includes(term);
-        case 'customer': return cname.includes(term);
-        case 'phone': return phone.includes(term);
-        case 'email': return email.includes(term);
-        default: return tid.includes(term) || cname.includes(term) || email.includes(term) || phone.includes(term);
-      }
-    });
-    setFilteredOrders(filtered);
-  }, [orders, searchTerm, searchType]);
+  }, [navigate]);
 
   useEffect(() => {
-    fetchOrders();
-  }, [fetchOrders]);
+    loadOrders();
+  }, [loadOrders]);
 
   useEffect(() => {
-    filterOrders();
-  }, [orders, searchTerm, searchType, filterOrders]);
+    const onLegacyReady = () => {
+      loadOrders();
+    };
+    window.addEventListener('legacy-token-ready', onLegacyReady);
+    return () => window.removeEventListener('legacy-token-ready', onLegacyReady);
+  }, [loadOrders]);
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    navigate('/login');
-  };
-
-  const handleDeleteOrder = async (orderId) => {
-    if (window.confirm('Are you sure you want to delete this order?')) {
-      try {
-        const token = localStorage.getItem('token');
-        const response = await fetch(`/api/orders/${orderId}`, { 
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          }
-        });
-        if (response.ok) {
-          fetchOrders();
-        } else {
-          alert('Failed to delete order');
-        }
-      } catch (err) {
-        console.error('Delete failed:', err);
-      }
-    }
-  };
-
-  const handleStatusChange = async (orderId, newStatus) => {
+  const handleCopyTrackingId = async (trackingId) => {
     try {
-      await updateOrder(orderId, { status: newStatus });
-      fetchOrders();
-    } catch (err) {
-      console.error('Status update failed:', err);
+      await navigator.clipboard.writeText(trackingId);
+      setCopiedId(trackingId);
+      setTimeout(() => {
+        setCopiedId((curr) => (curr === trackingId ? '' : curr));
+      }, 1500);
+    } catch {
+      // Ignore clipboard permission errors
     }
   };
 
-  const stats = {
-    total: orders.length,
-    pending: orders.filter(o => (o.status || '').toLowerCase() === 'pending').length,
-    in_transit: orders.filter(o => (o.status || '').toLowerCase().includes('transit') || (o.status || '').toLowerCase() === 'in_transit').length,
-    delivered: orders.filter(o => (o.status || '').toLowerCase() === 'delivered').length
+  const handleLogout = async () => {
+    await logoutAdmin();
+    navigate('/admin/login');
+  };
+
+  const handleImportLegacy = async (e) => {
+    e.preventDefault();
+    setSyncLoading(true);
+    setSyncError('');
+    try {
+      await importLegacyOrdersWithCredentials(syncEmail, syncPassword);
+      setSyncPassword('');
+      setShowSyncForm(false);
+      await loadOrders();
+    } catch (err) {
+      setSyncError(
+        err.response?.data?.detail ||
+          err.message ||
+          'Failed to import orders. Check your forexshipping.in admin credentials.'
+      );
+    } finally {
+      setSyncLoading(false);
+    }
   };
 
   return (
-    <div className="dashboard-container">
-      {/* Sidebar Navigation */}
-      <aside className="dashboard-nav-sidebar">
-        <div className="sidebar-header">
-           <div className="sidebar-brand">
-             <img src={logo} alt="Logo" className="logo" />
-             <span className="name">FOREXSHIPPING</span>
-           </div>
+    <div className="min-h-screen bg-secondary">
+      <header className="bg-white border-b-4 border-primary shadow-sm">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+          <div className="flex-shrink-0 flex items-center gap-2">
+            <div>
+              <img src={logo} alt="ForexShipping" className="h-14" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-2xl font-black tracking-tighter text-slate-900 leading-none">
+                FOREX<span className="text-blue-600">SHIPPING</span>
+              </span>
+              <span className="text-[10px] uppercase tracking-[0.2em] font-bold text-slate-500">
+                Global Freight Solutions
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <span className="text-sm font-medium">Welcome, {adminName}</span>
+            <button
+              onClick={handleLogout}
+              data-testid="logout-button"
+              className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </button>
+          </div>
         </div>
-        
-        <div className="sidebar-links">
-          <button className="sidebar-link active" onClick={() => navigate('/dashboard')}>
-            <span>📊</span> Dashboard
-          </button>
-          <button className="sidebar-link" onClick={() => navigate('/create-order')}>
-            <span>➕</span> New Shipment
-          </button>
-          <button className="sidebar-link" onClick={() => navigate('/')}>
-            <span>🌐</span> Public Portal
+      </header>
+
+      <div className="max-w-7xl mx-auto px-6 py-8">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+          <div className="bg-white border-l-4 border-primary p-4">
+            <p className="text-xs uppercase tracking-widest text-muted-foreground mb-1">
+              Total Orders
+            </p>
+            <p className="font-heading text-3xl font-bold" data-testid="total-orders">
+              {orders.length}
+            </p>
+          </div>
+        </div>
+
+        <div className="mb-6">
+          <button
+            onClick={() => navigate('/admin/orders/new')}
+            data-testid="create-order-button"
+            className="bg-accent text-accent-foreground px-6 py-3 font-heading uppercase font-medium hover:bg-accent/90 transition-all duration-200 rounded-sm flex items-center gap-2"
+          >
+            <Plus className="w-5 h-5" />
+            Create New Order
           </button>
         </div>
 
-        <div className="sidebar-footer">
-          <button className="logout-btn-sidebar" onClick={handleLogout}>
-            <span>🚪</span> Logout
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <main className="dashboard-content">
-        <header className="dashboard-top-header">
-          <h1>Logistics Overview</h1>
-          <div className="user-badge">
-            <div className="user-avatar">{user.name ? user.name[0].toUpperCase() : 'A'}</div>
-            <span className="user-name">Admin: {user.name}</span>
-          </div>
-        </header>
-
-        {/* Stats Section */}
-        <section className="dashboard-stats-row">
-          <div className="premium-stat-card">
-            <div className="card-icon indigo">📦</div>
-            <div className="card-info">
-              <h3>Total Orders</h3>
-              <p className="number">{stats.total}</p>
-            </div>
-          </div>
-          <div className="premium-stat-card">
-            <div className="card-icon orange">⏳</div>
-            <div className="card-info">
-              <h3>Pending</h3>
-              <p className="number">{stats.pending}</p>
-            </div>
-          </div>
-          <div className="premium-stat-card">
-            <div className="card-icon blue">🚚</div>
-            <div className="card-info">
-              <h3>In Transit</h3>
-              <p className="number">{stats.in_transit}</p>
-            </div>
-          </div>
-          <div className="premium-stat-card">
-            <div className="card-icon green">✅</div>
-            <div className="card-info">
-              <h3>Delivered</h3>
-              <p className="number">{stats.delivered}</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Orders Table Card */}
-        <div className="dashboard-section-card">
-          <div className="section-header">
-            <h2>Tracked Shipments</h2>
-            <button className="nav-btn solid" onClick={() => navigate('/create-order')} style={{ padding: '10px 20px', borderRadius: '12px' }}>+ Create Order</button>
+        <div className="bg-white shadow-sm border border-border">
+          <div className="p-4 border-b border-border">
+            <h2 className="font-heading text-xl font-bold uppercase tracking-tight">All Orders</h2>
           </div>
 
-          <div className="search-bar-premium">
-            <div className="search-field">
-              <span className="search-icon">🔍</span>
-              <input 
-                type="text" 
-                placeholder="Search by name, ID or email..." 
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+          {loading ? (
+            <div className="p-12 text-center">
+              <Loader2 className="w-8 h-8 animate-spin mx-auto text-primary" />
             </div>
-            <select className="search-select" value={searchType} onChange={(e) => setSearchType(e.target.value)}>
-              <option value="all">Global Search</option>
-              <option value="trackingId">Tracking ID</option>
-              <option value="customer">Customer</option>
-              <option value="phone">Phone Number</option>
-              <option value="email">Email</option>
-            </select>
-          </div>
-
-          <div className="premium-table-container">
-            {loading ? (
-              <div className="no-data-msg">Initializing dashboard data...</div>
-            ) : filteredOrders.length === 0 ? (
-              <div className="no-data-msg">No shipments found matching your criteria.</div>
-            ) : (
-              <table className="premium-table">
-                <thead>
+          ) : orders.length === 0 ? (
+            <div className="p-12 text-center text-muted-foreground space-y-4">
+              <p>No orders yet. Create your first order to get started.</p>
+              {!showSyncForm ? (
+                <button
+                  type="button"
+                  onClick={() => setShowSyncForm(true)}
+                  className="inline-flex items-center gap-2 text-xs uppercase tracking-widest font-semibold text-primary hover:underline"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Import Existing Orders from forexshipping.in
+                </button>
+              ) : (
+                <form
+                  onSubmit={handleImportLegacy}
+                  className="max-w-sm mx-auto mt-4 p-4 border border-border bg-secondary/40 text-left space-y-3 rounded-sm"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                    Sync Existing Orders into Supabase
+                  </p>
+                  <input
+                    type="email"
+                    value={syncEmail}
+                    onChange={(e) => setSyncEmail(e.target.value)}
+                    placeholder="forexshipping.in admin email"
+                    required
+                    className="w-full bg-white border border-input rounded-sm px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    value={syncPassword}
+                    onChange={(e) => setSyncPassword(e.target.value)}
+                    placeholder="forexshipping.in admin password"
+                    required
+                    className="w-full bg-white border border-input rounded-sm px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                  />
+                  {syncError && <p className="text-xs text-error">{syncError}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={syncLoading}
+                      className="flex-1 bg-primary text-primary-foreground py-2 text-xs font-heading uppercase font-medium rounded-sm disabled:opacity-50"
+                    >
+                      {syncLoading ? 'Importing...' : 'Import Orders'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSyncForm(false)}
+                      className="px-3 py-2 border border-border text-xs uppercase rounded-sm"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-secondary border-b border-border">
                   <tr>
-                    <th>Tracking ID</th>
-                    <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Destination</th>
-                    <th>Product / Qty</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th className="text-left p-3 text-xs uppercase tracking-widest text-muted-foreground font-semibold whitespace-nowrap">
+                      Tracking ID
+                    </th>
+                    <th className="text-left p-3 text-xs uppercase tracking-widest text-muted-foreground font-semibold">
+                      Customer
+                    </th>
+                    <th className="text-left p-3 text-xs uppercase tracking-widest text-muted-foreground font-semibold">
+                      Product
+                    </th>
+                    <th className="text-left p-3 text-xs uppercase tracking-widest text-muted-foreground font-semibold whitespace-nowrap">
+                      Status
+                    </th>
+                    <th className="text-left p-3 text-xs uppercase tracking-widest text-muted-foreground font-semibold whitespace-nowrap">
+                      Created
+                    </th>
+                    <th className="text-left p-3 text-xs uppercase tracking-widest text-muted-foreground font-semibold whitespace-nowrap">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredOrders.map(order => (
-                    <tr key={order._id}>
-                      <td><span className="tracking-id-badge">{order.trackingId}</span></td>
-                      <td>
-                        <div style={{ fontWeight: 700 }}>{order.customerName}</div>
-                        <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{order.email}</div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600, color: '#6366f1' }}>
-                           <span style={{ fontSize: '1rem' }}>📞</span> {order.phone}
+                  {orders.map((order) => (
+                    <tr
+                      key={order.tracking_id}
+                      className="border-b border-border hover:bg-secondary/50"
+                    >
+                      <td
+                        className="p-3 font-mono text-sm whitespace-nowrap"
+                        data-testid={`order-${order.tracking_id}`}
+                      >
+                        <div className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <span>{order.tracking_id}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyTrackingId(order.tracking_id)}
+                            title="Copy tracking ID"
+                            className="text-muted-foreground hover:text-primary transition-colors"
+                          >
+                            {copiedId === order.tracking_id ? (
+                              <Check className="w-3.5 h-3.5 text-green-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
                         </div>
                       </td>
-                      <td>{order.state === 'Others' ? order.customState : order.state}</td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{order.productName}</div>
-                        <div style={{ fontSize: '0.85rem' }}>Qty: {order.quantity}</div>
+                      <td className="p-3">
+                        <div className="text-sm font-medium">{order.customer_name}</div>
+                        <div className="text-xs text-muted-foreground">{order.customer_email}</div>
                       </td>
-                      <td>
-                        <select 
-                          className="status-dropdown-modern"
-                          value={order.status}
-                          onChange={(e) => handleStatusChange(order._id, e.target.value)}
+                      <td className="p-3">
+                        <div className="text-sm">{order.product_name}</div>
+                        <div className="text-xs text-muted-foreground">Qty: {order.quantity}</div>
+                      </td>
+                      <td className="p-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${
+                            STATUS_BADGE_CLASSES[order.current_status] ||
+                            'bg-gray-100 text-gray-800'
+                          }`}
                         >
-                          {STATUSES.map(s => (
-                            <option key={s.value} value={s.value}>{s.label}</option>
-                          ))}
-                        </select>
+                          {getStatusLabel(order.current_status)}
+                        </span>
                       </td>
-                      <td>
-                        <div className="action-btns-modern">
-                          <button className="mini-action-btn" title="Edit" onClick={() => navigate(`/edit-order/${order._id}`)}>✏️</button>
-                          <button className="mini-action-btn delete" title="Delete" onClick={() => handleDeleteOrder(order._id)}>🗑️</button>
-                        </div>
+                      <td className="p-3 text-sm text-muted-foreground whitespace-nowrap">
+                        {new Date(order.created_at).toLocaleDateString()}
+                      </td>
+                      <td className="p-3 whitespace-nowrap">
+                        <button
+                          onClick={() => {
+                            setSelectedOrder(order);
+                            setModalOpen(true);
+                          }}
+                          data-testid={`update-status-${order.tracking_id}`}
+                          className="text-primary hover:text-primary/80 transition-colors"
+                        >
+                          <SquarePen className="w-4 h-4" />
+                        </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            )}
-          </div>
+            </div>
+          )}
         </div>
-      </main>
+      </div>
+
+      {modalOpen && selectedOrder && (
+        <UpdateStatusModal
+          order={selectedOrder}
+          onClose={() => setModalOpen(false)}
+          onSuccess={() => {
+            setModalOpen(false);
+            setSelectedOrder(null);
+            loadOrders();
+          }}
+        />
+      )}
     </div>
   );
 };
