@@ -278,6 +278,12 @@ const Dashboard = () => {
                         >
                           {getStatusLabel(order.current_status)}
                         </span>
+                        {order.next_auto_update && (
+                          <div className="text-[11px] text-muted-foreground mt-1">
+                            Next auto ({getStatusLabel(order.next_auto_update.status)}):{' '}
+                            {new Date(order.next_auto_update.timestamp).toLocaleString()}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3 text-sm text-muted-foreground whitespace-nowrap">
                         {new Date(order.created_at).toLocaleDateString()}

@@ -6,6 +6,7 @@ import {
   formatSequentialTrackingId,
   computeNextTrackingNumber,
 } from '../constants/tracking';
+import { advanceOrderTimeline } from '../utils/autoTimeline';
 
 const SUPABASE_URL =
   process.env.REACT_APP_SUPABASE_URL || 'https://qnsinlusbjjijfrixozy.supabase.co';
@@ -110,7 +111,7 @@ export const trackOrderById = async (trackingId) => {
       { headers: baseHeaders }
     );
     const order = Array.isArray(res.data) ? res.data[0] : res.data;
-    if (order) return order;
+    if (order) return advanceOrderTimeline(order).order;
   } catch {
     // Fall through to legacy lookup if Supabase has no match or RPC error
   }
@@ -121,7 +122,7 @@ export const trackOrderById = async (trackingId) => {
   if (!legacyRes.data) {
     throw new Error('Order not found. Please check your tracking ID.');
   }
-  return legacyRes.data;
+  return advanceOrderTimeline(legacyRes.data).order;
 };
 
 /**
@@ -237,8 +238,47 @@ export const importLegacyOrdersWithCredentials = async (email, password) => {
   return syncLegacyOrdersToSupabase(token);
 };
 
+const persistAutoTimelineUpdates = async (ordersToSync) => {
+  if (!ordersToSync.length) return;
+  await Promise.allSettled(
+    ordersToSync.map((order) =>
+      withAdminRetry((headers) =>
+        axios.patch(
+          `${SUPABASE_URL}/rest/v1/orders?tracking_id=eq.${encodeURIComponent(order.tracking_id)}`,
+          {
+            current_status: order.current_status,
+            status_history: order.status_history,
+          },
+          { headers: { ...headers, Prefer: 'return=minimal' } }
+        )
+      )
+    )
+  );
+};
+
+const applyAutoTimelineToList = async (rawOrders) => {
+  const now = new Date();
+  const dirtyOrders = [];
+  const enrichedOrders = (rawOrders || []).map((order) => {
+    const { order: advanced, addedCount, nextScheduledUpdate } = advanceOrderTimeline(order, now);
+    if (addedCount > 0) {
+      dirtyOrders.push(advanced);
+    }
+    return {
+      ...advanced,
+      next_auto_update: nextScheduledUpdate,
+    };
+  });
+
+  if (dirtyOrders.length > 0) {
+    await persistAutoTimelineUpdates(dirtyOrders);
+  }
+
+  return enrichedOrders;
+};
+
 /**
- * Fetch all orders ordered by newest first (auto-syncing legacy orders if Supabase is empty).
+ * Fetch all orders ordered by newest first (auto-syncing legacy orders and due timeline steps).
  */
 export const fetchAllOrders = async () => {
   const res = await withAdminRetry((headers) =>
@@ -258,14 +298,14 @@ export const fetchAllOrders = async () => {
             headers,
           })
         );
-        return refreshed.data || [];
+        return applyAutoTimelineToList(refreshed.data || []);
       }
     } catch (syncErr) {
       console.error('Legacy auto-sync failed:', syncErr);
     }
   }
 
-  return orders;
+  return applyAutoTimelineToList(orders);
 };
 
 const getNextSequentialTrackingNumber = async () => {
@@ -348,4 +388,22 @@ export const updateOrderStatus = async (trackingId, status, note) => {
   );
 
   return res.data;
+};
+
+/**
+ * Update an order's shipping company name and address.
+ */
+export const updateOrderCompany = async (trackingId, companyName, companyAddress) => {
+  const res = await withAdminRetry((headers) =>
+    axios.patch(
+      `${SUPABASE_URL}/rest/v1/orders?tracking_id=eq.${encodeURIComponent(trackingId)}`,
+      {
+        company_name: companyName.trim(),
+        company_address: companyAddress.trim(),
+      },
+      { headers: { ...headers, Prefer: 'return=representation' } }
+    )
+  );
+
+  return Array.isArray(res.data) ? res.data[0] : res.data;
 };

@@ -12,6 +12,7 @@ import {
   loadSavedCompanies,
   mergeCompanies,
   saveCompanyPreset,
+  updateCompanyPreset,
   removeCompanyPreset,
 } from '../utils/shippingCompanies';
 
@@ -20,15 +21,19 @@ const CreateOrder = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [companies, setCompanies] = useState(() => loadSavedCompanies());
-  const [formData, setFormData] = useState({
-    customer_name: '',
-    customer_email: '',
-    customer_address: '',
-    customer_state: '',
-    product_name: '',
-    quantity: 1,
-    company_name: DEFAULT_SHIPPING_COMPANY.company_name,
-    company_address: DEFAULT_SHIPPING_COMPANY.company_address,
+  const [formData, setFormData] = useState(() => {
+    const initialList = loadSavedCompanies();
+    const initialCompany = initialList[0] || DEFAULT_SHIPPING_COMPANY;
+    return {
+      customer_name: '',
+      customer_email: '',
+      customer_address: '',
+      customer_state: '',
+      product_name: '',
+      quantity: 1,
+      company_name: initialCompany.company_name,
+      company_address: initialCompany.company_address,
+    };
   });
 
   useEffect(() => {
@@ -73,6 +78,10 @@ const CreateOrder = () => {
 
   const handleSaveCompanyPreset = (company_name, company_address) => {
     setCompanies((prev) => saveCompanyPreset(company_name, company_address, prev));
+  };
+
+  const handleUpdateCompanyPreset = (oldName, oldAddress, newName, newAddress) => {
+    setCompanies((prev) => updateCompanyPreset(oldName, oldAddress, newName, newAddress, prev));
   };
 
   const handleRemoveCompanyPreset = (company_name, company_address) => {
@@ -284,6 +293,7 @@ const CreateOrder = () => {
               onSelectCompany={handleSelectCompany}
               onChangeField={handleCompanyFieldChange}
               onSavePreset={handleSaveCompanyPreset}
+              onUpdatePreset={handleUpdateCompanyPreset}
               onRemovePreset={handleRemoveCompanyPreset}
             />
           </div>

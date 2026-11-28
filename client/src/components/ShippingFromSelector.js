@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { ChevronDown, Plus, Check, Trash2, MapPin, Building2, X } from 'lucide-react';
+import { ChevronDown, Plus, Check, Trash2, MapPin, Building2, X, Pencil } from 'lucide-react';
 
 /**
  * Smart Shipping From selector supporting searchable saved company/address presets,
- * multiple addresses per company, and inline creation of new companies & addresses.
+ * multiple addresses per company, inline editing of existing entries, and adding new ones.
  */
 const ShippingFromSelector = ({
   companies,
@@ -12,14 +12,15 @@ const ShippingFromSelector = ({
   onSelectCompany,
   onChangeField,
   onSavePreset,
+  onUpdatePreset,
   onRemovePreset,
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [addressDropdownOpen, setAddressDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const [mode, setMode] = useState('select'); // 'select' | 'new_company' | 'new_address'
-  const [previousSelection, setPreviousSelection] = useState({
+  const [mode, setMode] = useState('select'); // 'select' | 'new_company' | 'new_address' | 'edit'
+  const [editTarget, setEditTarget] = useState({
     company_name: companyName,
     company_address: companyAddress,
   });
@@ -79,7 +80,7 @@ const ShippingFromSelector = ({
   };
 
   const enterNewCompanyMode = (initialName = '') => {
-    setPreviousSelection({ company_name: companyName, company_address: companyAddress });
+    setEditTarget({ company_name: companyName, company_address: companyAddress });
     setDropdownOpen(false);
     setAddressDropdownOpen(false);
     setSearchQuery('');
@@ -95,7 +96,7 @@ const ShippingFromSelector = ({
   };
 
   const enterNewAddressMode = () => {
-    setPreviousSelection({ company_name: companyName, company_address: companyAddress });
+    setEditTarget({ company_name: companyName, company_address: companyAddress });
     setDropdownOpen(false);
     setAddressDropdownOpen(false);
     setMode('new_address');
@@ -107,9 +108,26 @@ const ShippingFromSelector = ({
     }, 0);
   };
 
-  const handleCancelNewMode = () => {
-    if (previousSelection.company_name && previousSelection.company_address) {
-      onSelectCompany(previousSelection.company_name, previousSelection.company_address);
+  const enterEditMode = (target = { company_name: companyName, company_address: companyAddress }) => {
+    setEditTarget({
+      company_name: target.company_name,
+      company_address: target.company_address,
+    });
+    onSelectCompany(target.company_name, target.company_address);
+    setDropdownOpen(false);
+    setAddressDropdownOpen(false);
+    setSearchQuery('');
+    setMode('edit');
+    setTimeout(() => {
+      if (companyInputRef.current) {
+        companyInputRef.current.focus();
+      }
+    }, 0);
+  };
+
+  const handleCancelMode = () => {
+    if (editTarget.company_name && editTarget.company_address) {
+      onSelectCompany(editTarget.company_name, editTarget.company_address);
     }
     setMode('select');
   };
@@ -118,13 +136,23 @@ const ShippingFromSelector = ({
     const trimmedName = (companyName || '').trim();
     const trimmedAddress = (companyAddress || '').trim();
     if (!trimmedName || !trimmedAddress) return;
-    onSavePreset(trimmedName, trimmedAddress);
+
+    if (mode === 'edit' && onUpdatePreset) {
+      onUpdatePreset(
+        editTarget.company_name,
+        editTarget.company_address,
+        trimmedName,
+        trimmedAddress
+      );
+    } else if (onSavePreset) {
+      onSavePreset(trimmedName, trimmedAddress);
+    }
     onSelectCompany(trimmedName, trimmedAddress);
     setMode('select');
   };
 
   const handleCompanyKeyDown = (e) => {
-    if (mode === 'new_company') return;
+    if (mode === 'new_company' || mode === 'edit') return;
 
     if (!dropdownOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
       e.preventDefault();
@@ -169,14 +197,18 @@ const ShippingFromSelector = ({
       item.company_address.trim().toLowerCase() === (companyAddress || '').trim().toLowerCase()
   );
 
+  const isCompanyNameEditable = mode === 'new_company' || mode === 'edit';
+
   return (
     <div className="space-y-4">
       {mode !== 'select' && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-primary/5 border border-primary/20 rounded-sm px-3 py-2 text-xs">
           <span className="font-medium text-primary">
-            {mode === 'new_company'
-              ? 'Adding a new company & shipping address'
-              : `Adding a new address for ${companyName}`}
+            {mode === 'edit'
+              ? `Editing "${editTarget.company_name}"`
+              : mode === 'new_company'
+                ? 'Adding a new company & shipping address'
+                : `Adding a new address for ${companyName}`}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -184,13 +216,14 @@ const ShippingFromSelector = ({
               onClick={handleSaveCurrentPreset}
               disabled={!isPresetValidToSave}
               data-testid="save-company-preset-button"
-              className="bg-primary text-primary-foreground px-3 py-1 rounded-sm font-medium hover:bg-primary/90 disabled:opacity-40 transition-colors"
+              className="inline-flex items-center gap-1 bg-primary text-primary-foreground px-3 py-1 rounded-sm font-medium hover:bg-primary/90 disabled:opacity-40 transition-colors"
             >
-              Save to Dropdown
+              <Check className="w-3.5 h-3.5" />
+              {mode === 'edit' ? 'Save Changes' : 'Save to Dropdown'}
             </button>
             <button
               type="button"
-              onClick={handleCancelNewMode}
+              onClick={handleCancelMode}
               className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground px-2 py-1"
             >
               <X className="w-3.5 h-3.5" />
@@ -208,20 +241,31 @@ const ShippingFromSelector = ({
               Company Name *
             </label>
             {mode === 'select' && (
-              <button
-                type="button"
-                onClick={() => enterNewCompanyMode('')}
-                data-testid="add-new-company-button"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-primary hover:underline"
-              >
-                <Plus className="w-3 h-3" />
-                Add New
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => enterEditMode()}
+                  data-testid="edit-company-button"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary"
+                >
+                  <Pencil className="w-3 h-3" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => enterNewCompanyMode('')}
+                  data-testid="add-new-company-button"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-primary hover:underline"
+                >
+                  <Plus className="w-3 h-3" />
+                  Add New
+                </button>
+              </div>
             )}
           </div>
 
           <div className="relative">
-            {mode === 'new_company' ? (
+            {isCompanyNameEditable ? (
               <input
                 ref={companyInputRef}
                 type="text"
@@ -229,7 +273,7 @@ const ShippingFromSelector = ({
                 data-testid="company-name-input"
                 value={companyName}
                 onChange={(e) => onChangeField('company_name', e.target.value)}
-                placeholder="Enter new company name (e.g., Acme Logistics)"
+                placeholder="Enter company name (e.g., Acme Logistics)"
                 required
                 className="w-full bg-white border border-primary rounded-sm px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
@@ -272,7 +316,7 @@ const ShippingFromSelector = ({
             )}
           </div>
 
-          {dropdownOpen && mode !== 'new_company' && (
+          {dropdownOpen && !isCompanyNameEditable && (
             <div
               data-testid="company-dropdown-menu"
               className="absolute z-30 mt-1 w-full bg-white border border-border rounded-sm shadow-lg max-h-72 overflow-y-auto"
@@ -312,19 +356,32 @@ const ShippingFromSelector = ({
                         </p>
                       </div>
 
-                      {!item.isDefault && (
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          title="Remove saved preset"
+                          title="Edit company & address"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onRemovePreset(item.company_name, item.company_address);
+                            enterEditMode(item);
                           }}
-                          className="text-muted-foreground hover:text-error p-1 rounded-sm shrink-0"
+                          className="text-muted-foreground hover:text-primary p-1 rounded-sm"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
-                      )}
+                        {companies.length > 1 && (
+                          <button
+                            type="button"
+                            title="Remove saved preset"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemovePreset(item.company_name, item.company_address);
+                            }}
+                            className="text-muted-foreground hover:text-error p-1 rounded-sm"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })
@@ -361,15 +418,26 @@ const ShippingFromSelector = ({
               Company Address *
             </label>
             {mode === 'select' && companyName && (
-              <button
-                type="button"
-                onClick={enterNewAddressMode}
-                data-testid="add-new-address-button"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-primary hover:underline"
-              >
-                <Plus className="w-3 h-3" />
-                New Address
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => enterEditMode()}
+                  data-testid="edit-address-button"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary"
+                >
+                  <Pencil className="w-3 h-3" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={enterNewAddressMode}
+                  data-testid="add-new-address-button"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-primary hover:underline"
+                >
+                  <Plus className="w-3 h-3" />
+                  New Address
+                </button>
+              </div>
             )}
           </div>
 
@@ -392,9 +460,7 @@ const ShippingFromSelector = ({
               className={`w-full border rounded-sm pl-4 ${
                 mode === 'select' && addressesForSelectedCompany.length > 1 ? 'pr-10' : 'pr-4'
               } py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 ${
-                mode !== 'select'
-                  ? 'bg-white border-primary'
-                  : 'bg-white border-input'
+                mode !== 'select' ? 'bg-white border-primary' : 'bg-white border-input'
               }`}
             />
 
@@ -446,7 +512,7 @@ const ShippingFromSelector = ({
 
           {mode !== 'select' && isPresetValidToSave && !isMatchingSavedPreset && (
             <p className="text-[11px] text-muted-foreground mt-1">
-              Click &ldquo;Save to Dropdown&rdquo; or submit the order to save this address for future use.
+              Click &ldquo;{mode === 'edit' ? 'Save Changes' : 'Save to Dropdown'}&rdquo; or submit the order to save this update.
             </p>
           )}
         </div>

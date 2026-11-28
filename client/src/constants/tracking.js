@@ -46,6 +46,25 @@ export const getStatusLabel = (status) => {
   return match ? match.label : 'Unknown';
 };
 
+export const AUTO_TIMELINE_NOTES = {
+  pickup_scheduled: 'Order created and pickup scheduled',
+  origin_scan: 'Shipment received and scanned at origin facility',
+  processed_at_hub: 'Shipment sorted and processed at logistics hub',
+  transshipment: 'Cargo transferred at transshipment facility',
+  discharged_at_port: 'Shipment discharged at destination port',
+  gate_in_out: 'Container cleared port gate-in / gate-out checkpoint',
+  blank_sailing: 'Vessel schedule adjusted due to blank sailing notice',
+  held_in_customs: 'Shipment held at customs for routine inspection',
+  under_assessment: 'Customs documentation under assessment',
+  boe_filed: 'Bill of Entry (BOE) filed with customs authority',
+  customs_cleared: 'Customs clearance completed and shipment released',
+  awaiting_duties_payment: 'Awaiting customs duties and clearance settlement',
+  in_transit: 'Shipment is in transit to destination hub',
+  arrived_destination_hub: 'Arrived at destination regional hub',
+  out_for_delivery: 'Shipment is out for final delivery',
+  delivery_attempted: 'Delivery attempted at recipient address',
+};
+
 export const ORDER_STATES = [
   'Andhra Pradesh',
   'Arunachal Pradesh',
