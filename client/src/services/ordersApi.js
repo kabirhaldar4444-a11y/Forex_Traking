@@ -260,8 +260,12 @@ const applyAutoTimelineToList = async (rawOrders) => {
   const now = new Date();
   const dirtyOrders = [];
   const enrichedOrders = (rawOrders || []).map((order) => {
-    const { order: advanced, addedCount, nextScheduledUpdate } = advanceOrderTimeline(order, now);
-    if (addedCount > 0) {
+    const {
+      order: advanced,
+      hasChanges,
+      nextScheduledUpdate,
+    } = advanceOrderTimeline(order, now);
+    if (hasChanges) {
       dirtyOrders.push(advanced);
     }
     return {

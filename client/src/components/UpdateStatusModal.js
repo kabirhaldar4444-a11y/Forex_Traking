@@ -182,7 +182,7 @@ const UpdateStatusModal = ({ order, onClose, onSuccess }) => {
                   Auto-timeline next step: {getStatusLabel(order.next_auto_update.status)}
                 </p>
                 <p className="mt-0.5">
-                  Scheduled for {new Date(order.next_auto_update.timestamp).toLocaleString()} (6th–7th day random schedule). Manual updates reset the next cycle from now.
+                  Scheduled for {new Date(order.next_auto_update.timestamp).toLocaleString()} (6th–7th day, 12 PM – 6 PM schedule). Manual updates reset the next cycle from now.
                 </p>
               </div>
             </div>
